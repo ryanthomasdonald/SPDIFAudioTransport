@@ -14,7 +14,18 @@ void setup() {
   delay(1200);
   Serial.begin(115200);
 
-  if (!(SD.begin(BUILTIN_SDCARD))) {
+  // Retry a few times: a card can need a moment (or a re-handshake) after a warm reset
+  bool sdReady = false;
+  for (int attempt = 1; attempt <= 5 && !sdReady; attempt++) {
+    sdReady = SD.begin(BUILTIN_SDCARD);
+    if (!sdReady) {
+      Serial.printf("SD DIAG: begin() attempt %d failed. sdErrorCode=0x%02X sdErrorData=0x%02X\n",
+                    attempt, (unsigned)SD.sdfs.sdErrorCode(), (unsigned)SD.sdfs.sdErrorData());
+      delay(250);
+    }
+  }
+
+  if (!sdReady) {
     Serial.println("CRITICAL: Built-in 512GB SD Card hardware initialization failed!");
     initDisplaySystem();
     tft.fillScreen(COLOR_RAMS_BG);
