@@ -32,18 +32,20 @@ extern int libraryArtistCount;
 
 extern int selectedArtistIndex;
 extern int selectedAlbumIndex;
-extern int currentTrackIndex;
 extern int totalTracks;
-extern bool activeEngineIsA;
 
 // Bounded global path caches
 extern char currentAlbumAbsolutePath[256];
-extern char trackQueue[MAX_TRACKS_PER_ALBUM][96];
+
+// Active album play queue: points straight at the full-length filenames in the
+// library index (no truncation). Entries may be NULL; use trackTitleAt() for display.
+extern const char* trackQueue[MAX_TRACKS_PER_ALBUM];
 
 // Master Function Pipeline Declarations
 void initLibrarySystem();
 void buildLibraryIndex();
 void populateTrackQueue();
 void cacheActiveAlbumArtwork(String path);
+const char* trackTitleAt(int index);  // Never returns NULL
 
 #endif

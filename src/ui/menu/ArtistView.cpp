@@ -62,53 +62,47 @@ void drawArtistView() {
   }
 }
 
+// Called by processTouchControls() once per debounced press; touchX/touchY hold the point.
 void processArtistViewTouch() {
-  static bool lastTouchState = false;
-  bool currentTouch = readTouchPanel(touchX, touchY);
-  if (currentTouch && !lastTouchState) {
-    if (touchX >= 360 && touchX <= 480) {
-      if (touchY >= 45 && touchY <= 136) {  // BACK
-        AudioNoInterrupts();
-        menuScrollOffset = 0;
-        currentUIState = STATE_PLAYER;
-        drawAudioDashboard();
-        extern uint32_t lastUpdatedSecond;
-        extern uint16_t lastProgressPixelWidth;
-        lastUpdatedSecond = 999999;
-        lastProgressPixelWidth = 0;
-        updateTrackWindow(currentTrackIndex + 1, trackQueue[currentTrackIndex]);
-        if (isMediaPlaying) updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
-        else updatePlayPauseButtonLabel(">", COLOR_RAMS_CARD);
-        AudioInterrupts();
-      } else if (touchY >= 137 && touchY <= 228) {  // PG UP
-        if (menuScrollOffset >= 5) {
-          menuScrollOffset -= 5;
-          drawArtistView();
-        }
-      } else if (touchY >= 229 && touchY <= 320) {  // PG DN
-        if (menuScrollOffset + 5 < libraryArtistCount) {
-          menuScrollOffset += 5;
-          drawArtistView();
-        }
+  if (touchX >= 360 && touchX <= 480) {
+    if (touchY >= 45 && touchY <= 136) {  // BACK
+      menuScrollOffset = 0;
+      currentUIState = STATE_PLAYER;
+      uiTrackWindowNeedsRefresh = false;  // We repaint the track window right here
+      drawAudioDashboard();
+      extern uint32_t lastUpdatedSecond;
+      extern uint16_t lastProgressPixelWidth;
+      lastUpdatedSecond = 999999;
+      lastProgressPixelWidth = 0;
+      updateTrackWindow(activePlaybackTrackIndex + 1, trackTitleAt(activePlaybackTrackIndex));
+      if (isMediaPlaying) updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
+      else updatePlayPauseButtonLabel(">", COLOR_RAMS_CARD);
+    } else if (touchY >= 137 && touchY <= 228) {  // PG UP
+      if (menuScrollOffset >= 5) {
+        menuScrollOffset -= 5;
+        drawArtistView();
+      }
+    } else if (touchY >= 229 && touchY <= 320) {  // PG DN
+      if (menuScrollOffset + 5 < libraryArtistCount) {
+        menuScrollOffset += 5;
+        drawArtistView();
       }
     }
+    return;
+  }
 
-    if (touchX >= 0 && touchX <= 360) {
-      for (int i = 0; i < 5; i++) {
-        int itemIndex = menuScrollOffset + i;
-        if (itemIndex >= libraryArtistCount) break;
+  for (int i = 0; i < 5; i++) {
+    int itemIndex = menuScrollOffset + i;
+    if (itemIndex >= libraryArtistCount) break;
 
-        int boxY = 45 + (i * 55);
-        if (touchY >= boxY && touchY <= (boxY + 55)) {
-          // 🚀 THE CRITICAL FIX: Lock the target index into the independent browse cache!
-          browseArtistIndex = itemIndex;
-          menuScrollOffset = 0;
-          currentMenuLevel = LEVEL_ALBUMS;
-          drawAlbumView();
-          break;
-        }
-      }
+    int boxY = 45 + (i * 55);
+    if (touchY >= boxY && touchY < (boxY + 55)) {
+      // 🚀 THE CRITICAL FIX: Lock the target index into the independent browse cache!
+      browseArtistIndex = itemIndex;
+      menuScrollOffset = 0;
+      currentMenuLevel = LEVEL_ALBUMS;
+      drawAlbumView();
+      break;
     }
   }
-  lastTouchState = currentTouch;
 }

@@ -26,12 +26,13 @@ enum MenuLevel {
   LEVEL_TRACKS
 };
 
-enum EngineLifecycleState {
-  ENGINE_IDLE,
-  ENGINE_PRELOADING,
-  ENGINE_STAGED,
-  ENGINE_WAKING_UP,
-  ENGINE_ACTIVE_PLAYING
+// Debounced touch events. A PRESS fires exactly once per physical touch, and a new
+// PRESS can't fire until the finger has been lifted, so a finger that is still down
+// after a screen change can't "click through" onto the newly drawn screen.
+enum TouchEvent {
+  TOUCH_NONE,
+  TOUCH_PRESS,
+  TOUCH_RELEASE
 };
 
 // Color Tokens
@@ -51,5 +52,6 @@ extern uint16_t touchY;
 void initDisplaySystem();
 void refreshDisplayHardwareState();
 bool readTouchPanel(uint16_t& x, uint16_t& y);
+TouchEvent pollTouchEvent(uint16_t& x, uint16_t& y);  // x/y written only on TOUCH_PRESS
 
 #endif

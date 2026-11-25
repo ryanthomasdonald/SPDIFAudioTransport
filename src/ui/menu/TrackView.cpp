@@ -62,82 +62,67 @@ void drawTrackView() {
   }
 }
 
+// Called by processTouchControls() once per debounced press; touchX/touchY hold the point.
 void processTrackViewTouch() {
-  static bool lastTouchState = false;
-  bool currentTouch = readTouchPanel(touchX, touchY);
   int trackCount = library[browseArtistIndex].albums[browseAlbumIndex].trackCount;
 
-  if (currentTouch && !lastTouchState) {
-    if (touchX >= 360 && touchX <= 480) {
-      if (touchY >= 45 && touchY <= 136) {  // BACK BUTTON
-        menuScrollOffset = 0;
-        currentMenuLevel = LEVEL_ALBUMS;
-        drawAlbumView();
-      } else if (touchY >= 137 && touchY <= 228) {  // PG UP
-        if (menuScrollOffset >= 5) {
-          menuScrollOffset -= 5;
-          drawTrackView();
-        }
-      } else if (touchY >= 229 && touchY <= 320) {  // PG DN
-        if (menuScrollOffset + 5 < trackCount) {
-          menuScrollOffset += 5;
-          drawTrackView();
-        }
+  if (touchX >= 360 && touchX <= 480) {
+    if (touchY >= 45 && touchY <= 136) {  // BACK BUTTON
+      menuScrollOffset = 0;
+      currentMenuLevel = LEVEL_ALBUMS;
+      drawAlbumView();
+    } else if (touchY >= 137 && touchY <= 228) {  // PG UP
+      if (menuScrollOffset >= 5) {
+        menuScrollOffset -= 5;
+        drawTrackView();
+      }
+    } else if (touchY >= 229 && touchY <= 320) {  // PG DN
+      if (menuScrollOffset + 5 < trackCount) {
+        menuScrollOffset += 5;
+        drawTrackView();
       }
     }
+    return;
+  }
 
-    if (touchX >= 0 && touchX <= 360) {
-      for (int i = 0; i < 5; i++) {
-        int itemIndex = menuScrollOffset + i;
-        if (itemIndex >= trackCount) break;
-        int boxY = 45 + (i * 55);
-        if (touchY >= boxY && touchY <= (boxY + 55)) {
+  for (int i = 0; i < 5; i++) {
+    int itemIndex = menuScrollOffset + i;
+    if (itemIndex >= trackCount) break;
+    int boxY = 45 + (i * 55);
+    if (touchY >= boxY && touchY < (boxY + 55)) {
+      // Silence and release whatever was playing before touching shared album state
+      engineStop();
 
-          isMediaPlaying = false;
-          isMediaPaused = false;
+      // 🚀 THE COMMIT INTERLOCK: Lock browse registers into active playback metrics
+      selectedArtistIndex = browseArtistIndex;
+      selectedAlbumIndex = browseAlbumIndex;
 
-          extern EngineLifecycleState activeEngineState;
-          activeEngineState = ENGINE_IDLE;
-          delay(10);
+      populateTrackQueue();
 
-          // 🚀 THE COMMIT INTERLOCK: Lock browse registers into active playback metrics
-          selectedArtistIndex = browseArtistIndex;
-          selectedAlbumIndex = browseAlbumIndex;
-          currentTrackIndex = itemIndex;
+      // 🚀 THE ALIGNMENT SHIELD: Construct the path with NO trailing slash!
+      // This prevents double-slash path resolution failures inside SD.open()
+      String folderPath = "/" + String(library[selectedArtistIndex].name) + "/" + String(library[selectedArtistIndex].albums[selectedAlbumIndex].name);
+      strncpy(currentAlbumAbsolutePath, folderPath.c_str(), sizeof(currentAlbumAbsolutePath) - 1);
+      currentAlbumAbsolutePath[sizeof(currentAlbumAbsolutePath) - 1] = '\0';
 
-          populateTrackQueue();
+      syncGlobalTextFolderPointers();
 
-          // 🚀 THE ALIGNMENT SHIELD: Construct the path with NO trailing slash!
-          // This prevents double-slash path resolution failures inside SD.open()
-          String folderPath = "/" + String(library[selectedArtistIndex].name) + "/" + String(library[selectedArtistIndex].albums[selectedAlbumIndex].name);
-          strncpy(currentAlbumAbsolutePath, folderPath.c_str(), sizeof(currentAlbumAbsolutePath) - 1);
-          currentAlbumAbsolutePath[sizeof(currentAlbumAbsolutePath) - 1] = '\0';
+      // Cache artwork with a cleanly injected separator
+      String artworkPath = folderPath + "/" + String(library[selectedArtistIndex].albums[selectedAlbumIndex].artworkFilename);
+      cacheActiveAlbumArtwork(artworkPath);
 
-          if (library[selectedArtistIndex].name != NULL) {
-            snprintf(currentArtistFolder, sizeof(currentArtistFolder), "%s", library[selectedArtistIndex].name);
-          }
+      // Read every track's WAV header once (exact PCM offsets + lengths)
+      engineLoadAlbum();
 
-          if (library[selectedArtistIndex].albums[selectedAlbumIndex].name != NULL) {
-            snprintf(currentAlbumFolder, sizeof(currentAlbumFolder), "%s", library[selectedArtistIndex].albums[selectedAlbumIndex].name);
-          }
+      activePlaybackTrackIndex = itemIndex;
+      currentUIState = STATE_PLAYER;
+      drawAudioDashboard();
+      updateTrackWindow(itemIndex + 1, trackTitleAt(itemIndex));
 
-          // Cache artwork with a cleanly injected separator
-          String artworkPath = folderPath + "/" + String(library[selectedArtistIndex].albums[selectedAlbumIndex].artworkFilename);
-          cacheActiveAlbumArtwork(artworkPath);
-
-          currentUIState = STATE_PLAYER;
-          drawAudioDashboard();
-          updateTrackWindow(currentTrackIndex + 1, trackQueue[currentTrackIndex]);
-
-          delay(150);
-
-          // 🚀 ENGAGE UNIFIED BUFFER SYSTEM CYCLE: Clear RAM, strip headers, play music!
-          playFreshAlbumStart();
-          updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
-          break;
-        }
-      }
+      // 🚀 ENGAGE UNIFIED BUFFER SYSTEM CYCLE: Flush RAM, prime, play music!
+      enginePlayFromTrack(itemIndex);
+      updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
+      break;
     }
   }
-  lastTouchState = currentTouch;
 }

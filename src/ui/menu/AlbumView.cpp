@@ -60,44 +60,40 @@ void drawAlbumView() {
   }
 }
 
+// Called by processTouchControls() once per debounced press; touchX/touchY hold the point.
 void processAlbumViewTouch() {
-  static bool lastTouchState = false;
-  bool currentTouch = readTouchPanel(touchX, touchY);
   int albumCount = library[browseArtistIndex].albumCount;
 
-  if (currentTouch && !lastTouchState) {
-    if (touchX >= 360 && touchX <= 480) {
-      if (touchY >= 45 && touchY <= 136) {  // BACK
-        menuScrollOffset = 0;
-        currentMenuLevel = LEVEL_ARTISTS;
-        drawArtistView();
-      } else if (touchY >= 137 && touchY <= 228) {  // PG UP
-        if (menuScrollOffset >= 5) {
-          menuScrollOffset -= 5;
-          drawAlbumView();
-        }
-      } else if (touchY >= 229 && touchY <= 320) {  // PG DN
-        if (menuScrollOffset + 5 < albumCount) {
-          menuScrollOffset += 5;
-          drawAlbumView();
-        }
+  if (touchX >= 360 && touchX <= 480) {
+    if (touchY >= 45 && touchY <= 136) {  // BACK
+      menuScrollOffset = 0;
+      currentMenuLevel = LEVEL_ARTISTS;
+      drawArtistView();
+    } else if (touchY >= 137 && touchY <= 228) {  // PG UP
+      if (menuScrollOffset >= 5) {
+        menuScrollOffset -= 5;
+        drawAlbumView();
+      }
+    } else if (touchY >= 229 && touchY <= 320) {  // PG DN
+      if (menuScrollOffset + 5 < albumCount) {
+        menuScrollOffset += 5;
+        drawAlbumView();
       }
     }
-    if (touchX >= 0 && touchX <= 360) {
-      for (int i = 0; i < 5; i++) {
-        int itemIndex = menuScrollOffset + i;
-        if (itemIndex >= albumCount) break;
-        int boxY = 45 + (i * 55);
-        if (touchY >= boxY && touchY <= (boxY + 55)) {
-          // 🚀 THE SHIELD FIX: Track selections into browse register cache
-          browseAlbumIndex = itemIndex;
-          menuScrollOffset = 0;
-          currentMenuLevel = LEVEL_TRACKS;
-          drawTrackView();
-          break;
-        }
-      }
+    return;
+  }
+
+  for (int i = 0; i < 5; i++) {
+    int itemIndex = menuScrollOffset + i;
+    if (itemIndex >= albumCount) break;
+    int boxY = 45 + (i * 55);
+    if (touchY >= boxY && touchY < (boxY + 55)) {
+      // 🚀 THE SHIELD FIX: Track selections into browse register cache
+      browseAlbumIndex = itemIndex;
+      menuScrollOffset = 0;
+      currentMenuLevel = LEVEL_TRACKS;
+      drawTrackView();
+      break;
     }
   }
-  lastTouchState = currentTouch;
 }

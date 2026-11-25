@@ -9,17 +9,24 @@ int libraryArtistCount = 0;
 int selectedArtistIndex = -1;
 int selectedAlbumIndex = -1;
 
-extern int currentTrackIndex;
 extern int totalTracks;
-extern bool activeEngineIsA;
-extern char trackQueue[30][96];
 
 char currentAlbumAbsolutePath[256] = { 0 };
+const char* trackQueue[MAX_TRACKS_PER_ALBUM] = { NULL };
+
+const char* trackTitleAt(int index) {
+  if (index < 0 || index >= totalTracks || trackQueue[index] == NULL) return "";
+  return trackQueue[index];
+}
 
 void initLibrarySystem() {
   // Dynamically allocate our core artist array table pool into local internal RAM
   if (library == NULL) {
     library = (ArtistEntry*)malloc(sizeof(ArtistEntry) * MAX_ARTISTS);
+    if (library == NULL) {
+      Serial.println("❌ RAM ERROR: Unable to allocate the library index table!");
+      return;
+    }
     memset(library, 0, sizeof(ArtistEntry) * MAX_ARTISTS);
   }
 }
@@ -41,6 +48,7 @@ void buildLibraryIndex() {
   // 1. Physically construct the lean root table pointer layout inside internal memory
   initLibrarySystem();
   libraryArtistCount = 0;
+  if (library == NULL) return;
 
   Serial.println("INDEXER: Commencing deep dynamic scan of 512GB SD storage...");
 
@@ -186,13 +194,8 @@ void populateTrackQueue() {
   totalTracks = activeAlbum->trackCount;
   if (totalTracks > MAX_TRACKS_PER_ALBUM) totalTracks = MAX_TRACKS_PER_ALBUM;
 
-  for (int i = 0; i < totalTracks; i++) {
-    if (activeAlbum->tracks[i].filename != NULL) {
-      strncpy(trackQueue[i], activeAlbum->tracks[i].filename, 95);
-      trackQueue[i][95] = '\0';
-    } else {
-      trackQueue[i][0] = '\0';
-    }
+  for (int i = 0; i < MAX_TRACKS_PER_ALBUM; i++) {
+    trackQueue[i] = (i < totalTracks) ? activeAlbum->tracks[i].filename : NULL;
   }
 }
 
@@ -234,16 +237,36 @@ void cacheActiveAlbumArtwork(String path) {
     return;
   }
 
-  bmpFile.seek(10);
-  uint32_t dataOffset = 0;
-  bmpFile.read((uint8_t*)&dataOffset, 4);
+  // Validate the BMP header before trusting it: must be a 200x200, 16-bit (RGB565) image.
+  uint8_t header[30];
+  if (bmpFile.read(header, sizeof(header)) != sizeof(header) || header[0] != 'B' || header[1] != 'M') {
+    Serial.println("ARTWORK ERROR: File is not a valid BMP image.");
+    bmpFile.close();
+    return;
+  }
+  uint32_t dataOffset = (uint32_t)header[10] | ((uint32_t)header[11] << 8) | ((uint32_t)header[12] << 16) | ((uint32_t)header[13] << 24);
+  int32_t bmpWidth = (int32_t)((uint32_t)header[18] | ((uint32_t)header[19] << 8) | ((uint32_t)header[20] << 16) | ((uint32_t)header[21] << 24));
+  int32_t bmpHeight = (int32_t)((uint32_t)header[22] | ((uint32_t)header[23] << 8) | ((uint32_t)header[24] << 16) | ((uint32_t)header[25] << 24));
+  uint16_t bitsPerPixel = (uint16_t)(header[28] | (header[29] << 8));
+  bool topDown = bmpHeight < 0;
+  if (topDown) bmpHeight = -bmpHeight;
+
+  if (bmpWidth != 200 || bmpHeight != 200 || bitsPerPixel != 16) {
+    Serial.printf("ARTWORK ERROR: Expected 200x200 16-bit BMP, got %ldx%ld %u-bit.\n", (long)bmpWidth, (long)bmpHeight, bitsPerPixel);
+    bmpFile.close();
+    return;
+  }
 
   int contentRowWidthBytes = 200 * 2;
   int fileStrideBytes = 400;
 
   for (int y = 0; y < 200; y++) {
-    bmpFile.seek(dataOffset + ((uint32_t)y * fileStrideBytes));
-    bmpFile.read((uint8_t*)&activeArtworkCache[(199 - y) * 200], contentRowWidthBytes);
+    int destRow = topDown ? y : (199 - y);  // BMPs are normally stored bottom-up
+    if (!bmpFile.seek(dataOffset + ((uint32_t)y * fileStrideBytes)) || bmpFile.read((uint8_t*)&activeArtworkCache[destRow * 200], contentRowWidthBytes) != (size_t)contentRowWidthBytes) {
+      Serial.println("ARTWORK ERROR: BMP pixel data is truncated.");
+      bmpFile.close();
+      return;
+    }
   }
 
   bmpFile.close();

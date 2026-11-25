@@ -47,3 +47,32 @@ bool readTouchPanel(uint16_t& x, uint16_t& y) {
   y = 320 - rawX;
   return true;
 }
+
+// Number of consecutive "no touch" polls (~15ms apart) required before a touch counts
+// as released. Filters out momentary dropouts from the FT6336U that would otherwise
+// register as a second tap.
+#define TOUCH_RELEASE_DEBOUNCE_POLLS 3
+
+TouchEvent pollTouchEvent(uint16_t& x, uint16_t& y) {
+  static bool touchHeld = false;
+  static uint8_t releaseStreak = 0;
+
+  uint16_t rawX = 0, rawY = 0;
+  if (readTouchPanel(rawX, rawY)) {
+    releaseStreak = 0;
+    if (!touchHeld) {
+      touchHeld = true;
+      x = rawX;
+      y = rawY;
+      return TOUCH_PRESS;
+    }
+    return TOUCH_NONE;
+  }
+
+  if (touchHeld && ++releaseStreak >= TOUCH_RELEASE_DEBOUNCE_POLLS) {
+    touchHeld = false;
+    releaseStreak = 0;
+    return TOUCH_RELEASE;
+  }
+  return TOUCH_NONE;
+}

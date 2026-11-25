@@ -6,21 +6,6 @@
 #include "src/ui/menu/LibraryCommon.h"
 
 #define FT6336U_ADDR 0x38
-#define RESTART_TEENSY() *(volatile uint32_t *)0xE000ED0C = 0x5FA0004
-
-EngineLifecycleState activeEngineState = ENGINE_IDLE;
-bool nextTrackPreLaunched = false;
-int artistCount = 0;
-volatile bool uiTrackWindowNeedsRefresh = false;
-
-// 🚀 THE LINKER FIX: Physically allocate the master playing index tracking cell!
-int activePlaybackTrackIndex = 0;
-
-// 🚀 THE UNIFICATION RESIDENCY: Host the true structural audio tracking variables right here!
-volatile uint32_t ringWritePointer = 0;
-volatile uint32_t ringReadPointer = 0;
-volatile bool bankNeedRefill = false;
-volatile int activeRefillBank = 0;
 
 uint32_t lastTouchCheckTime = 0;
 uint32_t lastUICheckTime = 0;
@@ -79,19 +64,19 @@ void setup() {
 }
 
 void loop() {
-  // 🚀 TIER 1: EXECUTE THE AUDIO PIPELINE CONTINUOUSLY AT MAXIMUM VELOCITY
+  // 🚀 TIER 1: KEEP THE RING BUFFER TOPPED UP FROM THE SD CARD
+  // (Samples are delivered to S/PDIF by the audio interrupt, so nothing below
+  // can starve the output, no matter how long a screen redraw takes.)
   updateAudioEngine();
 
   // 🚀 THE INSULATION SHIELD: If a track handoff just happened in the background,
-  // paint the new 6-line text rows here outside of the sample extraction loop!
+  // paint the new 6-line text rows here outside of the audio interrupt!
   if (uiTrackWindowNeedsRefresh && currentUIState == STATE_PLAYER) {
     uiTrackWindowNeedsRefresh = false;  // Clear the flag instantly
 
-    void resetProgressTrackers();
-    extern int activePlaybackTrackIndex;
-
+    int playingIndex = activePlaybackTrackIndex;
     resetProgressTrackers();
-    updateTrackWindow(activePlaybackTrackIndex + 1, trackQueue[activePlaybackTrackIndex]);
+    updateTrackWindow(playingIndex + 1, trackTitleAt(playingIndex));
   }
 
   // TIER 2: NON-BLOCKING TRANSPORT CONTROLS TIME-SLICE
@@ -102,7 +87,7 @@ void loop() {
   }
 
   // TIER 3: NON-BLOCKING DISPLAY GRAPHICS TIME-SLICE
-  if (isMediaPlaying && currentUIState == STATE_PLAYER) {
+  if ((isMediaPlaying || isMediaPaused) && currentUIState == STATE_PLAYER) {
     if (currentMillis - lastUICheckTime >= 250) {
       lastUICheckTime = currentMillis;
       handleLiveTimeAndProgressBar();

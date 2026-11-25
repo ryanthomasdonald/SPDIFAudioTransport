@@ -25,13 +25,9 @@ UI_Button transport[] = {
 };
 
 void resetProgressTrackers() {
-  if (!isMediaPlaying && !isMediaPaused) {
-    lastUpdatedSecond = 0;
-    lastProgressPixelWidth = 0;
-  } else {
-    lastUpdatedSecond = 999999;
-    lastProgressPixelWidth = 0;
-  }
+  // Force the next time/progress tick to repaint (it only runs while playing/paused)
+  lastUpdatedSecond = 999999;
+  lastProgressPixelWidth = 0;
 
   if (currentUIState == STATE_PLAYER) {
     tft.fillRect(pBarX, pBarY, pBarMaxWidth, pBarHeight, COLOR_RAMS_DIVIDER);
@@ -112,34 +108,19 @@ void updateTrackWindow(int trackNum, const char* trackTitle) {
 }
 
 void handleLiveTimeAndProgressBar() {
-  if (!isMediaPlaying) return;
+  if (!isMediaPlaying && !isMediaPaused) return;
 
-  extern volatile uint32_t absoluteTrackBytesPlayed;
-  extern int activePlaybackTrackIndex;
-  extern int totalTracks;
-  extern char trackQueue[30][96];
-  extern char currentAlbumAbsolutePath[256];
-
-  uint32_t totalElapsedSeconds = absoluteTrackBytesPlayed / 176400;
+  int playingIndex = activePlaybackTrackIndex;
+  uint32_t elapsedBytes = engineElapsedBytes();
+  uint32_t totalElapsedSeconds = elapsedBytes / 176400;
   uint32_t elapsedMins = totalElapsedSeconds / 60;
   uint32_t elapsedSecs = totalElapsedSeconds % 60;
 
-  if (elapsedSecs != lastUpdatedSecond) {
-    lastUpdatedSecond = elapsedSecs;
+  if (totalElapsedSeconds != lastUpdatedSecond) {
+    lastUpdatedSecond = totalElapsedSeconds;
 
-    uint32_t totalTrackBytes = 0;
-    if (selectedArtistIndex >= 0 && selectedAlbumIndex >= 0 && activePlaybackTrackIndex < totalTracks) {
-      char fullTrackPath[384];
-      snprintf(fullTrackPath, sizeof(fullTrackPath), "%s/%s",
-               currentAlbumAbsolutePath, trackQueue[activePlaybackTrackIndex]);
-
-      File sizeCheckFile = SD.open(fullTrackPath);
-      if (sizeCheckFile) {
-        totalTrackBytes = sizeCheckFile.size() - 44;
-        sizeCheckFile.close();
-      }
-    }
-
+    // Track lengths come from the WAV headers parsed at album selection (no SD access here)
+    uint32_t totalTrackBytes = engineTrackDurationBytes(playingIndex);
     if (totalTrackBytes == 0) totalTrackBytes = 176400 * 180;
 
     uint32_t totalTrackSeconds = totalTrackBytes / 176400;
@@ -156,7 +137,7 @@ void handleLiveTimeAndProgressBar() {
     drawWrappedTextLine(timeBuffer, 394, 216, 71, 1, COLOR_RAMS_TEXT_MUTE, COLOR_RAMS_BG, 0, 1, dummyTimeY);
 
     if (totalTrackBytes > 0) {
-      uint16_t currentProgressPixelWidth = ((uint64_t)absoluteTrackBytesPlayed * pBarMaxWidth) / totalTrackBytes;
+      uint16_t currentProgressPixelWidth = ((uint64_t)elapsedBytes * pBarMaxWidth) / totalTrackBytes;
 
       if (currentProgressPixelWidth > pBarMaxWidth) currentProgressPixelWidth = pBarMaxWidth;
 
@@ -206,106 +187,79 @@ void drawTransportButton(UI_Button btn) {
   }
 }
 
+// Starts playback at `index` and repaints the now-playing window for it
+static void startPlaybackAt(int index) {
+  syncGlobalTextFolderPointers();
+  enginePlayFromTrack(index);
+  updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
+  uiTrackWindowNeedsRefresh = false;
+  updateTrackWindow(activePlaybackTrackIndex + 1, trackTitleAt(activePlaybackTrackIndex));
+}
+
+// Pressing << more than this far into a track restarts it (CD-player convention)
+#define PREV_RESTART_THRESHOLD_BYTES (176400UL * 3)
+
 void processTouchControls() {
+  TouchEvent touchEvent = pollTouchEvent(touchX, touchY);
+
+  if (touchEvent == TOUCH_RELEASE) {
+    for (int i = 0; i < 5; i++) {
+      if (transport[i].isPressed) {
+        transport[i].isPressed = false;
+        if (currentUIState == STATE_PLAYER) drawTransportButton(transport[i]);
+      }
+    }
+    return;
+  }
+  if (touchEvent != TOUCH_PRESS) return;
+
   if (currentUIState == STATE_MENU) {
     processMenuTouch();
     return;
   }
 
-  static bool lastTouchState = false;
-  bool currentTouch = readTouchPanel(touchX, touchY);
+  for (int i = 0; i < 5; i++) {
+    if (touchX >= transport[i].x && touchX <= (transport[i].x + transport[i].w) && touchY >= transport[i].y && touchY <= (transport[i].y + transport[i].h)) {
 
-  if (currentTouch && !lastTouchState) {
-    for (int i = 0; i < 5; i++) {
-      if (touchX >= transport[i].x && touchX <= (transport[i].x + transport[i].w) && touchY >= transport[i].y && touchY <= (transport[i].y + transport[i].h)) {
+      transport[i].isPressed = true;
+      drawTransportButton(transport[i]);
 
-        transport[i].isPressed = true;
-        drawTransportButton(transport[i]);
-
-        extern EngineLifecycleState activeEngineState;
-        extern bool nextTrackPreLaunched;
-        extern int activePlaybackTrackIndex;
-
-        if (i == 0) {  // << PREVIOUS TRACK
-          if (activePlaybackTrackIndex > 0) {
-            isMediaPlaying = false;
-
-            currentTrackIndex--;
-            activePlaybackTrackIndex = currentTrackIndex;
-
-            nextTrackPreLaunched = false;
-            activeEngineState = ENGINE_IDLE;
-
-            syncGlobalTextFolderPointers();
-            playFreshAlbumStart();
-            updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
-          }
-        } else if (i == 1) {  // > TOGGLE PLAY / PAUSE
-          if (!isMediaPlaying && !isMediaPaused) {
-            nextTrackPreLaunched = false;
-            syncGlobalTextFolderPointers();
-
-            playFreshAlbumStart();
-            updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
-          } else {
-            if (isMediaPlaying) {
-              isMediaPlaying = false;
-              isMediaPaused = true;
-              updatePlayPauseButtonLabel(">", COLOR_RAMS_CARD);
-            } else {
-              isMediaPlaying = true;
-              isMediaPaused = false;
-              updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
-            }
-          }
-        } else if (i == 2) {  // [] STOP BUTTON
-          if (isMediaPlaying || isMediaPaused) {
-            isMediaPlaying = false;
-            isMediaPaused = false;
-            nextTrackPreLaunched = false;
-            activeEngineState = ENGINE_IDLE;
-
-            updatePlayPauseButtonLabel(">", COLOR_RAMS_CARD);
-            syncGlobalTextFolderPointers();
-
-            extern int lastTrackIndexTracked;
-            lastTrackIndexTracked = activePlaybackTrackIndex;
-
-            lastUpdatedSecond = 0;
-            lastProgressPixelWidth = 0;
-
-            extern volatile bool uiTrackWindowNeedsRefresh;
-            uiTrackWindowNeedsRefresh = true;
-          }
-        } else if (i == 3) {  // >> NEXT TRACK
-          if (activePlaybackTrackIndex < (totalTracks - 1)) {
-            isMediaPlaying = false;
-
-            currentTrackIndex++;
-            activePlaybackTrackIndex = currentTrackIndex;
-
-            nextTrackPreLaunched = false;
-            activeEngineState = ENGINE_IDLE;
-            syncGlobalTextFolderPointers();
-            playFreshAlbumStart();
-            updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
-          }
-        } else if (i == 4) {  // MENU BUTTON
-          menuScrollOffset = 0;
-          currentUIState = STATE_MENU;
-          currentMenuLevel = LEVEL_ARTISTS;
-          drawMenuScreen();
+      if (i == 0) {  // << PREVIOUS TRACK (or restart the current one)
+        if (totalTracks > 0) {
+          int target = activePlaybackTrackIndex;
+          bool inTrack = (isMediaPlaying || isMediaPaused) && engineElapsedBytes() > PREV_RESTART_THRESHOLD_BYTES;
+          if (!inTrack && target > 0) target--;
+          startPlaybackAt(target);
         }
+      } else if (i == 1) {  // > TOGGLE PLAY / PAUSE
+        if (isMediaPlaying) {
+          enginePause();
+          updatePlayPauseButtonLabel(">", COLOR_RAMS_CARD);
+        } else if (isMediaPaused) {
+          engineResume();
+          updatePlayPauseButtonLabel("||", COLOR_RAMS_CARD);
+        } else if (totalTracks > 0) {
+          startPlaybackAt(activePlaybackTrackIndex);
+        }
+      } else if (i == 2) {  // [] STOP BUTTON
+        if (isMediaPlaying || isMediaPaused) {
+          engineStop();
+          updatePlayPauseButtonLabel(">", COLOR_RAMS_CARD);
+          syncGlobalTextFolderPointers();
+          uiTrackWindowNeedsRefresh = true;  // Repaint at 00:00, ready to PLAY this track again
+        }
+      } else if (i == 3) {  // >> NEXT TRACK
+        if (activePlaybackTrackIndex < (totalTracks - 1)) {
+          startPlaybackAt(activePlaybackTrackIndex + 1);
+        }
+      } else if (i == 4) {  // MENU BUTTON
+        transport[i].isPressed = false;  // Don't leave MENU highlighted for when we come back
+        menuScrollOffset = 0;
+        currentUIState = STATE_MENU;
+        currentMenuLevel = LEVEL_ARTISTS;
+        drawMenuScreen();
       }
+      break;
     }
   }
-  if (!currentTouch && lastTouchState) {
-    for (int i = 0; i < 5; i++) {
-      if (transport[i].isPressed) {
-        transport[i].isPressed = false;
-        drawTransportButton(transport[i]);
-      }
-    }
-  }
-  lastTouchState = currentTouch;
 }
