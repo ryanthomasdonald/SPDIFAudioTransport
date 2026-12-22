@@ -8,6 +8,7 @@ Each claim is marked with where it comes from:
 
 - **[Ryan]** stated by the project owner
 - **[code]** read from this repo or its git history
+- **[PJRC]** from the official Teensy 4.1 page, schematic or datasheets (section 8)
 - **[library]** read from the current Teensy library source (the installed version may differ)
 - **[theory]** reasoning that has not been confirmed on the hardware
 
@@ -36,13 +37,23 @@ What follows from this:
 | Part | Connection | Source |
 | --- | --- | --- |
 | microSD (built-in slot) | SDIO, CPU-polled (`FIFO_SDIO`) | [library] |
-| PSRAM, 16 MB | its own memory bus (FlexSPI2) | Teensy 4.1 design |
+| PSRAM, 16 MB | its own QSPI memory bus | [PJRC] schematic |
 | Display, ST7796 | SPI; CS 10, DC 8, RST 9 | [code] |
 | Touch, FT6336U | I2C, 400 kHz | [code] |
 | S/PDIF output | pin 14, fed by DMA | [library] |
 
 The display, SD card, PSRAM and S/PDIF output do **not** share a data bus. They share
-the CPU.
+the CPU. [PJRC] The schematic shows the SD card and PSRAM on separate groups of chip pins.
+
+### Power
+
+- [PJRC] The SD card is wired straight to the 3.3 V rail with no switch, so it stays powered
+  through a reset or re-flash. Only removing power resets it.
+- [PJRC] Do not power VIN while a USB cable is connected, unless the VUSB-VIN pads on the
+  underside have been cut apart. The two are joined, so power can flow back into the computer.
+- [PJRC] The 3.3 V pin should supply at most 250 mA to external parts, and Teensy 4.1 is not
+  meant to be powered through that pin.
+- Still to confirm: how the bench supply, USB and display are wired on Ryan's setup.
 
 ## 3. How audio flows on `main`
 
@@ -166,3 +177,12 @@ A full page therefore takes longer than the queue lasts. [theory: calculated, no
 - How large should the library be able to grow?
 - Add an objective bit-accuracy check alongside listening, such as a checksum of the audio
   sent to S/PDIF compared with one calculated from the WAV files on a PC?
+
+## 8. References
+
+- Teensy 4.1 page, with links to all datasheets: https://www.pjrc.com/store/teensy41.html
+- Schematic: https://www.pjrc.com/teensy/schematic41.png
+- Processor manual: https://www.pjrc.com/teensy/IMXRT1060RM_rev3_annotations.pdf
+  (chapter 40 covers S/PDIF)
+- PSRAM datasheet: https://www.pjrc.com/store/APS6404L_3SQR.pdf
+- 3D models, for the case: https://forum.pjrc.com/threads/61169-3D-Model-for-Teensy-4-1
