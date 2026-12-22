@@ -9,6 +9,7 @@ Each claim is marked with where it comes from:
 - **[Ryan]** stated by the project owner
 - **[code]** read from this repo or its git history
 - **[PJRC]** from the official Teensy 4.1 page, schematic or datasheets (section 8)
+- **[LCD]** from the display module's official page, schematic or datasheets (section 8)
 - **[library]** read from the current Teensy library source (the installed version may differ)
 - **[theory]** reasoning that has not been confirmed on the hardware
 
@@ -53,7 +54,20 @@ the CPU. [PJRC] The schematic shows the SD card and PSRAM on separate groups of 
   underside have been cut apart. The two are joined, so power can flow back into the computer.
 - [PJRC] The 3.3 V pin should supply at most 250 mA to external parts, and Teensy 4.1 is not
   meant to be powered through that pin.
-- Still to confirm: how the bench supply, USB and display are wired on Ryan's setup.
+- [Ryan] The bench supply feeds 5 V to VIN and GND. It is never on while USB is used for
+  flashing. The display is powered from the breadboard power rail, not from a Teensy pin.
+
+### Display module limits
+
+- **Touch lines may be at 5 V (needs measuring).** [LCD] The module's schematic pulls the
+  touch lines CTP_SDA and CTP_SCL up to its own VCC through 10K resistors (R4, R6). If VCC is
+  5 V, those lines rest near 5 V. [PJRC] Teensy 4.1 pins accept at most 3.3 V.
+- [LCD] VCC may be 3.3 V or 5 V. At 3.3 V the backlight is dimmer.
+- [LCD] The ST7796S datasheet gives a minimum write clock cycle of 66 ns, about 15.2 MHz.
+  The library's default is 16 MHz, already slightly above that. Raising the SPI speed is
+  therefore not a sound fix for the menu dropouts. (The module page names the chip ST7796U,
+  but supplies the ST7796S datasheet.)
+- [LCD] A touch interrupt pin (CTP_INT) goes low on touch. The code polls over I2C instead.
 
 ## 3. How audio flows on `main`
 
@@ -155,6 +169,8 @@ A full page therefore takes longer than the queue lasts. [theory: calculated, no
 - [Ryan] On the old firmware, "SD CARD ERROR" did not come back once the on-boot library
   sort was stable. It returned as soon as `758cacb` was flashed.
 - First `SD.begin()` failed with `0x17` (ACMD41, card initialization); a retry succeeded.
+- A card left stuck by re-flashing is now an unlikely cause. The bench supply is off during
+  flashing, so moving from USB to bench power restarts the card, and the error still appeared.
 - Memory is not the cause: ~295 KB of RAM1 was free.
 - A slow fallback clock is unlikely: after a successful start the library always runs the
   card at 25 or 50 MHz.
@@ -186,3 +202,8 @@ A full page therefore takes longer than the queue lasts. [theory: calculated, no
   (chapter 40 covers S/PDIF)
 - PSRAM datasheet: https://www.pjrc.com/store/APS6404L_3SQR.pdf
 - 3D models, for the case: https://forum.pjrc.com/threads/61169-3D-Model-for-Teensy-4-1
+- Display module page, with all documents: https://www.lcdwiki.com/3.5inch_IPS_SPI_Module_ST7796
+- Display module schematic:
+  https://www.lcdwiki.com/res/MSP3525_MSP3526/3.5inch_SPI_Module_MSP3525_MSP3526_Schematic.pdf
+- Display controller datasheet: https://www.lcdwiki.com/res/MSP3525_MSP3526/ST7796S-Sitronix.pdf
+- Display 3D model, for the case: https://www.lcdwiki.com/res/MSP3525_MSP3526/MSP3526_3D.zip
