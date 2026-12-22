@@ -46,6 +46,29 @@ What follows from this:
 The display, SD card, PSRAM and S/PDIF output do **not** share a data bus. They share
 the CPU. [PJRC] The schematic shows the SD card and PSRAM on separate groups of chip pins.
 
+### Wiring
+
+[Ryan] Actual connections. Every pin the code uses matches.
+
+| Display pin | Goes to | Notes |
+| --- | --- | --- |
+| VCC | 5 V breadboard rail | |
+| GND | breadboard ground | shared by everything |
+| LCD_CS / LCD_RST / LCD_RS | 10 / 9 / 8 | |
+| SDI (MOSI) / SCK | 11 / 13 | |
+| SDO (MISO) | 12 | the player never reads from the display |
+| LED | not connected | [LCD] pulled up on the module, so the backlight is always on |
+| CTP_SCL / CTP_SDA | 19 / 18 | see "Display module limits" |
+| CTP_RST | 7 | nothing in the current code drives this pin |
+| CTP_INT | not connected | |
+| SD_CS | not connected | [LCD] pulled up on the module, so its SD slot stays off |
+
+- [Ryan] Teensy pin 14 feeds an optical module, then the DAC. A direct wire to a coaxial
+  input contact inside the DAC also decoded correctly.
+- [Ryan] For portable use, one 5 V USB brick powers the Teensy (over USB) and the DAC.
+- [Ryan] A 0.1 uF electrolytic capacitor sits across the rail at the display.
+- [Ryan] The display still uses long jumper wires; a shorter rewire is planned.
+
 ### Power
 
 - [PJRC] The SD card is wired straight to the 3.3 V rail with no switch, so it stays powered
@@ -59,14 +82,17 @@ the CPU. [PJRC] The schematic shows the SD card and PSRAM on separate groups of 
 
 ### Display module limits
 
-- **Touch lines may be at 5 V (needs measuring).** [LCD] The module's schematic pulls the
-  touch lines CTP_SDA and CTP_SCL up to its own VCC through 10K resistors (R4, R6). If VCC is
-  5 V, those lines rest near 5 V. [PJRC] Teensy 4.1 pins accept at most 3.3 V.
+- **Touch lines are pulled toward 5 V (measurement pending).** [LCD] The module's schematic pulls the
+  touch lines CTP_SDA and CTP_SCL up to its own VCC through 10K resistors (R4, R6). VCC is
+  5 V here, so those lines should rest above 3.3 V. [PJRC] Teensy 4.1 pins accept at most 3.3 V.
 - [LCD] VCC may be 3.3 V or 5 V. At 3.3 V the backlight is dimmer.
 - [LCD] The ST7796S datasheet gives a minimum write clock cycle of 66 ns, about 15.2 MHz.
   The library's default is 16 MHz, already slightly above that. Raising the SPI speed is
   therefore not a sound fix for the menu dropouts. (The module page names the chip ST7796U,
   but supplies the ST7796S datasheet.)
+- [LCD] The touch chip expects its reset line to be held low at power-on, then needs at least
+  300 ms after reset before it reports touches. CTP_RST has no pull resistor on the module,
+  and the code leaves pin 7 undriven, so the touch reset state at boot is not controlled.
 - [LCD] A touch interrupt pin (CTP_INT) goes low on touch. The code polls over I2C instead.
 
 ## 3. How audio flows on `main`
